@@ -451,7 +451,7 @@ function countUp(el,a,b){if(!el)return;if(b<=a||matchMedia('(prefers-reduced-mot
  addEventListener('scroll',clear,{passive:true});addEventListener('blur',clear);}
 // ---------- MULTIJUGADOR ----------
 const PV=2;
-document.addEventListener('visibilitychange',()=>{if(document.hidden||!MR||!MP)return;MR.presence({v:PV,n:nick,h:MP.host?1:0,m:MP.host?M:null,mid:(curM()||{}).id||null,ans:myAns.map(x=>x==null?null:x)}).catch(()=>{});setTimeout(mpUpdate,800)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden||!MR||!MP)return;if(MR.wake)MR.wake();MR.presence({v:PV,n:nick,h:MP.host?1:0,m:MP.host?M:null,mid:(curM()||{}).id||null,ans:myAns.map(x=>x==null?null:x)}).catch(()=>{});setTimeout(mpUpdate,800)});
 const MLIMIT=20, REVEAL=4500, SPIN=5600;
 const WCOL=['var(--terra)','var(--turq)','var(--ciru)','var(--salv)','var(--azul)','var(--rosa)'],WTXT=['var(--ink)','var(--dk)','var(--ink)','var(--dk)','var(--ink)','var(--dk)'];
 const TOPICS=['Fútbol','Baloncesto','Fórmula 1','Tenis','Juegos Olímpicos','Cine','Series','Disney y Pixar','Música española','Pop de los 2000','Rap y trap','Videojuegos','Historia de España','Historia universal','Geografía','Banderas','Ciencia','El espacio','Cuerpo humano','Animales','Gastronomía','Inventos','Mitología','Arte','Literatura','Tecnología','Anime','Superhéroes','Andalucía','Récords','Coches','Dibujos animados'];
@@ -464,10 +464,10 @@ function confetti(n){if(matchMedia('(prefers-reduced-motion:reduce)').matches)re
 async function mpJoin(code,host){
   mpErr='';
   if(SA){
-    S.view='mjoin';setCat(null);app.innerHTML=`<section class="lob"><h2 style="font-size:36px">Sala ${esc(code)}</h2><p style="color:var(--mute);margin:0">Conectando…</p></section>`;
+    S.view='mjoin';setCat(null);app.innerHTML=`<section class="lob"><h2 style="font-size:36px">Sala ${esc(code)}</h2><p style="color:var(--mute);margin:0">${host?'Creando la sala…':'Buscando la sala… Si el creador ha salido para mandarte el código, que vuelva al juego.'}</p></section>`;
     let err=null;
     for(let k=0;k<3;k++){try{MR=await peerRoom(code,host);err=null;break}catch(e){err=e||{};if(!(host&&err.code==='taken'))break;code=mkCode()}}
-    if(err){mpErr=err.code==='no_host'?'No hay ninguna sala abierta con el código '+code+'. Comprueba el código: el creador tiene que tener el juego abierto en pantalla.':err.code==='no_peer'?'Las salas necesitan conexión a internet. Abre el juego con conexión y vuelve a intentarlo.':'No se ha podido conectar. Revisa tu conexión e inténtalo otra vez.';MR=null;return home()}
+    if(err){mpErr=err.code==='no_host'?'No hay ninguna sala abierta con el código '+code+'. Comprueba el código. El creador tiene que estar con el juego abierto en pantalla: si sale a WhatsApp para mandarlo, la sala se pausa hasta que vuelve.':err.code==='no_peer'?'Las salas necesitan conexión a internet. Abre el juego con conexión y vuelve a intentarlo.':'No se ha podido conectar. Revisa tu conexión e inténtalo otra vez.';MR=null;return home()}
   }else try{MR=lobbyRoom(code)}catch(e){
     mpErr=e&&e.code==='not_permitted'?'No puedes usar salas desde aquí. Hay que tener la sesión iniciada en Claude y haber recibido invitación al juego (el enlace público no basta).':e&&e.code==='limit_reached'?'No se ha podido abrir la sala. Inténtalo de nuevo en un momento.':'No se ha podido conectar con la sala. Prueba otra vez.';
     MR=null;return home();
@@ -498,22 +498,28 @@ function peerRoom(code,host){
       connected:()=>open,
       leave:async()=>{hs=[];open=false;try{pr.destroy()}catch(e){}}
     };
-    pr.on('error',e=>{const t=e&&e.type;fail({code:t==='unavailable-id'?'taken':t==='peer-unavailable'?'no_host':'network'})});
+    const t0=Date.now();
+    pr.on('error',e=>{const t=e&&e.type;if(t==='peer-unavailable'&&!host&&!done&&Date.now()-t0<25000){setTimeout(join,2500);return}if(done&&t!=='unavailable-id')return;fail({code:t==='unavailable-id'?'taken':t==='peer-unavailable'?'no_host':'network'})});
     pr.on('disconnected',()=>{if(done&&!pr.destroyed){try{pr.reconnect()}catch(e){}}});
     pr.on('open',id=>{
       me=id;
       if(host){open=true;done=true;return res(api)}
+      join();
+    });
+    function join(){
+      if(done||pr.destroyed)return;
       hc=pr.connect(hid,{reliable:true});
       hc.on('open',()=>{open=true;if(!done){done=true;res(api)}try{hc.send({t:'p',p:self})}catch(e){}});
       hc.on('data',d=>{if(d&&d.t==='all'&&d.ps&&typeof d.ps==='object'){const o={};Object.keys(d.ps).forEach(k=>{if(k!==me&&d.ps[k]&&typeof d.ps[k]==='object')o[k]=d.ps[k]});ps=o;fire()}});
       hc.on('close',()=>{open=false;ps={};fire()});
-    });
+    }
     if(host)pr.on('connection',c=>{
       c.on('open',()=>{conns[c.peer]=c;try{c.send({t:'all',ps:all()})}catch(e){}});
       c.on('data',d=>{if(d&&d.t==='p'&&d.p&&typeof d.p==='object'&&JSON.stringify(d.p).length<6000){ps[c.peer]=d.p;bc();fire()}});
       c.on('close',()=>{delete conns[c.peer];delete ps[c.peer];bc();fire()});
     });
-    setTimeout(()=>fail({code:host?'network':'no_host'}),15000);
+    api.wake=()=>{if(done&&pr.disconnected&&!pr.destroyed){try{pr.reconnect()}catch(e){}}};
+    setTimeout(()=>fail({code:host?'network':'no_host'}),30000);
   });
 }
 // Las partidas usan la sala común del juego y se filtran por código (más fiable entre dispositivos que las salas con nombre)
