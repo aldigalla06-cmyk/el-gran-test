@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-title" content="El Gran Test">
+<script src="peerjs.min.js"></script>
 <script>window.__SA=1;if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
 <title>El Gran Test</title>
 <meta name="claude:search" content="Juego de preguntas de opción múltiple en español, estilo concurso de televisión, con cinco categorías: Carnaval de Cádiz, Cádiz CF 2010-2024, Black Ops 3 general, Black Ops 3 multijugador y Semana Santa de Cádiz. Se elige categoría o mezcla, se responde contra reloj, se suman puntos y rachas y al final se repasan los fallos. Tiene modo multijugador en directo: se crea una sala con un código de cuatro letras, una ruleta elige el tema entre seis al azar y varios jugadores responden a la vez con clasificación. Fondo azul noche con detalles en mostaza y un color apagado por categoría (terracota, turquesa, ciruela, salvia, azul y rosa viejo). También permite escribir cualquier tema y Claude genera al momento un cuestionario nuevo sobre él. Estilo trivial colorido.">
@@ -266,6 +267,7 @@ let S={view:'home',timed:true,len:10,dif:'Difícil',web:false};
 const SA=!!window.__SA;
 const BASE=Q.length;let HQ=[],RM=null,RMstate='wait',MR=null,MP=null,M=null,myAns=[],mpErr='',hostTimer=null,stepKey='',tStart=0,mpTick=null;
 let nick=store.get('gt-nick','');
+if(SA)RMstate=window.Peer?'ok':'no';
 (async()=>{try{if(window.claude&&window.claude.use){RM=await window.claude.use('room');RMstate=RM?'ok':'no';if(RM&&!onlineSub){try{onlineSub=RM.onPeers(()=>onlineCount(),()=>{})}catch(e){}}if(S.view==='home')home()}}catch(e){RMstate='no'}})();
 let SM=null,SMweb=false,busy=null,genErr='';
 let recent=store.get('gt-topics',[]);
@@ -285,17 +287,17 @@ function home(){
    <div class="chips" id="dif">${['Fácil','Media','Difícil'].map(x=>`<button type="button" data-v="${x}" aria-pressed="${S.dif===x}">${x}</button>`).join('')}${SMweb?`<button type="button" id="web" aria-pressed="${S.web}">Comprobar en internet</button>`:''}</div>
    ${recent.length?`<div class="chips" id="rec">${recent.map(t=>`<button type="button">${esc(t)}</button>`).join('')}</div>`:''}
    ${genErr?`<p class="err">${esc(genErr)}</p>`:''}
-  </section>
+  </section>`}
   <section class="vs"><h2>Juega contra otro</h2>
    <p>Crea una sala, pásale el código a tu rival y responded a las mismas preguntas a la vez.</p>
-   ${RMstate==='ok'?'<p id="online" style="font-size:14px"></p>':''}
+   ${RMstate==='ok'&&!SA?'<p id="online" style="font-size:14px"></p>':''}
    <input id="nick" maxlength="16" placeholder="Tu nombre" value="${esc(nick)}" autocomplete="off">
    <div class="r2"><button class="go" id="mkRoom" ${RMstate==='ok'?'':'disabled'}>${RMstate==='wait'?'Conectando…':'Crear sala'}</button>
    <form id="jf" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><input id="code" maxlength="4" placeholder="CÓDIGO" autocomplete="off" autocapitalize="characters"><button class="go" ${RMstate==='ok'?'':'disabled'}>Unirse</button></form></div>
-   ${RMstate==='no'?'<p class="err">Las salas no están disponibles aquí. Para jugar en sala hay que tener la sesión iniciada en Claude y haber recibido invitación al juego.</p>':''}
+   ${RMstate==='no'&&SA?'<p class="err">Las salas necesitan conexión a internet. Abre el juego con conexión para jugar en sala.</p>':''}${RMstate==='no'&&!SA?'<p class="err">Las salas no están disponibles aquí. Para jugar en sala hay que tener la sesión iniciada en Claude y haber recibido invitación al juego.</p>':''}
    ${mpErr?`<p class="err">${esc(mpErr)}</p>`:''}
   </section>
-  `}<section class="hero"><h2>${SA?'Elige tu test':'O juega a los tests ya hechos'}</h2><p>Elige una categoría o mézclalas. ${S.timed?LIMIT+' segundos por pregunta; ':''}cuanto más rápido aciertes, más puntos. Las rachas multiplican.</p></section>
+  <section class="hero"><h2>${SA?'Elige tu test':'O juega a los tests ya hechos'}</h2><p>Elige una categoría o mézclalas. ${S.timed?LIMIT+' segundos por pregunta; ':''}cuanto más rápido aciertes, más puntos. Las rachas multiplican.</p></section>
   <div class="cats">
    <button class="cat mix" data-c="all"><b>Mezcla total</b><span>Preguntas de las cinco categorías</span></button>
    ${Object.entries(CATS).map(([k,v])=>`<button class="cat" data-c="${k}" style="--c:${v.c};--t:${v.t}"><i></i><b>${v.n}</b><span>${v.d} · ${count(k)} preguntas</span></button>`).join('')}
@@ -310,11 +312,11 @@ function home(){
   $('#tTimer').onclick=()=>{S.timed=!S.timed;home()};
   $('#tLen').onclick=()=>{S.len=S.len===10?15:S.len===15?5:10;home()};
   $('#tReset').onclick=()=>{seen=[];store.set('gt-seen2',seen);home()};
-  if(!SA){
   const nk=()=>{nick=$('#nick').value.trim().slice(0,16);store.set('gt-nick',nick);return nick};
   $('#mkRoom').onclick=()=>{if(!nk()){mpErr='Escribe tu nombre primero.';return home()}mpJoin(mkCode(),true)};
   $('#jf').onsubmit=e=>{e.preventDefault();const c=$('#code').value.trim().toUpperCase();if(!nk()){mpErr='Escribe tu nombre primero.';return home()}if(!/^[A-Z0-9]{4}$/.test(c)){mpErr='El código tiene 4 letras o números.';return home()}mpJoin(c,false)};
   onlineCount();
+  if(!SA){
   $('#mkf').onsubmit=e=>{e.preventDefault();gen($('#topic').value)};
   $('#dif').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.dif=b.dataset.v;S.topic=$('#topic').value;home()});
   if($('#web'))$('#web').onclick=()=>{S.web=!S.web;S.topic=$('#topic').value;home()};
@@ -461,7 +463,12 @@ function rid(){return Math.random().toString(36).slice(2,9)}
 function confetti(n){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;for(let i=0;i<(n||60);i++){const e=document.createElement('i');e.className='cf';e.style.left=Math.random()*100+'vw';e.style.background=i%7===6?'var(--y)':WCOL[i%7];e.style.setProperty('--dx',(Math.random()*160-80)+'px');e.style.setProperty('--r',(Math.random()*900-450)+'deg');e.style.animationDuration=(1.4+Math.random()*1.4)+'s';e.style.animationDelay=Math.random()*.3+'s';document.body.appendChild(e);setTimeout(()=>e.remove(),3500)}}
 async function mpJoin(code,host){
   mpErr='';
-  try{MR=lobbyRoom(code)}catch(e){
+  if(SA){
+    S.view='mjoin';setCat(null);app.innerHTML=`<section class="lob"><h2 style="font-size:36px">Sala ${esc(code)}</h2><p style="color:var(--mute);margin:0">Conectando…</p></section>`;
+    let err=null;
+    for(let k=0;k<3;k++){try{MR=await peerRoom(code,host);err=null;break}catch(e){err=e||{};if(!(host&&err.code==='taken'))break;code=mkCode()}}
+    if(err){mpErr=err.code==='no_host'?'No hay ninguna sala abierta con el código '+code+'. Comprueba el código: el creador tiene que tener el juego abierto en pantalla.':err.code==='no_peer'?'Las salas necesitan conexión a internet. Abre el juego con conexión y vuelve a intentarlo.':'No se ha podido conectar. Revisa tu conexión e inténtalo otra vez.';MR=null;return home()}
+  }else try{MR=lobbyRoom(code)}catch(e){
     mpErr=e&&e.code==='not_permitted'?'No puedes usar salas desde aquí. Hay que tener la sesión iniciada en Claude y haber recibido invitación al juego (el enlace público no basta).':e&&e.code==='limit_reached'?'No se ha podido abrir la sala. Inténtalo de nuevo en un momento.':'No se ha podido conectar con la sala. Prueba otra vez.';
     MR=null;return home();
   }
@@ -472,6 +479,42 @@ async function mpJoin(code,host){
   MR.onPeers(()=>mpUpdate());
   clearInterval(hostTimer);if(host)hostTimer=setInterval(hostLoop,250);
   S.view='mlobby';mpUpdate();
+}
+// Versión independiente: los móviles se conectan directamente con PeerJS. El creador hace de centro y reenvía el estado de todos.
+function peerRoom(code,host){
+  return new Promise((res,rej)=>{
+    if(!window.Peer)return rej({code:'no_peer'});
+    const hid='elgrantest-v2-'+code.toLowerCase(),opts=window.__PEEROPTS||{};
+    let me=null,ps={},self={},hs=[],conns={},hc=null,open=false,done=false;
+    const fire=()=>hs.slice().forEach(h=>{try{h()}catch(e){}});
+    const all=()=>{const o=Object.assign({},ps);if(me)o[me]=self;return o};
+    const bc=()=>{const msg={t:'all',ps:all()};Object.keys(conns).forEach(k=>{try{conns[k].send(msg)}catch(e){}})};
+    let pr;try{pr=host?new Peer(hid,opts):new Peer(opts)}catch(e){return rej({code:'network'})}
+    const fail=e=>{if(done)return;done=true;try{pr.destroy()}catch(x){}rej(e)};
+    const api={
+      presence:async patch=>{Object.assign(self,patch);if(host)bc();else if(hc&&hc.open){try{hc.send({t:'p',p:self})}catch(e){}}fire()},
+      peers:()=>{const o=all();return Object.keys(o).map(id=>({peer:id,kind:'viewer',presence:o[id],sameTab:id===me}))},
+      onPeers:h=>{hs.push(h);return()=>{hs=hs.filter(x=>x!==h)}},
+      connected:()=>open,
+      leave:async()=>{hs=[];open=false;try{pr.destroy()}catch(e){}}
+    };
+    pr.on('error',e=>{const t=e&&e.type;fail({code:t==='unavailable-id'?'taken':t==='peer-unavailable'?'no_host':'network'})});
+    pr.on('disconnected',()=>{if(done&&!pr.destroyed){try{pr.reconnect()}catch(e){}}});
+    pr.on('open',id=>{
+      me=id;
+      if(host){open=true;done=true;return res(api)}
+      hc=pr.connect(hid,{reliable:true});
+      hc.on('open',()=>{open=true;if(!done){done=true;res(api)}try{hc.send({t:'p',p:self})}catch(e){}});
+      hc.on('data',d=>{if(d&&d.t==='all'&&d.ps&&typeof d.ps==='object'){const o={};Object.keys(d.ps).forEach(k=>{if(k!==me&&d.ps[k]&&typeof d.ps[k]==='object')o[k]=d.ps[k]});ps=o;fire()}});
+      hc.on('close',()=>{open=false;ps={};fire()});
+    });
+    if(host)pr.on('connection',c=>{
+      c.on('open',()=>{conns[c.peer]=c;try{c.send({t:'all',ps:all()})}catch(e){}});
+      c.on('data',d=>{if(d&&d.t==='p'&&d.p&&typeof d.p==='object'&&JSON.stringify(d.p).length<6000){ps[c.peer]=d.p;bc();fire()}});
+      c.on('close',()=>{delete conns[c.peer];delete ps[c.peer];bc();fire()});
+    });
+    setTimeout(()=>fail({code:host?'network':'no_host'}),15000);
+  });
 }
 // Las partidas usan la sala común del juego y se filtran por código (más fiable entre dispositivos que las salas con nombre)
 function lobbyRoom(code){
@@ -572,7 +615,7 @@ function mpWait(){
   const wt=$('#wt'),wp=$('#wp');if(!wt||!MR)return;
   const ps=players(),others=ps.filter(p=>!p.sameTab),oldHost=others.find(p=>p.presence.h&&p.presence.m&&p.presence.v!==PV),conn=MR.connected(),waited=Date.now()-(MP.since||0);
   wp.innerHTML=ps.map(p=>`<span class="${p.sameTab?'me':''}">${esc(String(p.presence.n).slice(0,16))}${p.presence.h?' · anfitrión':''}${p.sameTab?' (tú)':''}</span>`).join('');
-  wt.textContent=!conn?'Conectando con la sala…':oldHost?'El creador de la sala tiene otra versión del juego. Cerrad y volved a abrir el juego en los dos dispositivos y cread una sala nueva.':waited<5000?'Buscando al creador de la sala…':others.length?'Hay gente en la sala, pero no está el creador. Puede que haya salido: pídele que cree otra sala.':'No hay nadie más en la sala '+MP.code+'. Comprueba el código. Si es correcto, el creador debe tener el juego abierto en pantalla: en el móvil, si cambia de app o bloquea la pantalla, sale de la sala.';
+  wt.textContent=!conn?(SA?'Se ha perdido la conexión con el creador de la sala. Pulsa Reintentar o pídele que cree otra sala.':'Conectando con la sala…'):oldHost?'El creador de la sala tiene otra versión del juego. Cerrad y volved a abrir el juego en los dos dispositivos y cread una sala nueva.':waited<5000?'Buscando al creador de la sala…':others.length?'Hay gente en la sala, pero no está el creador. Puede que haya salido: pídele que cree otra sala.':'No hay nadie más en la sala '+MP.code+'. Comprueba el código. Si es correcto, el creador debe tener el juego abierto en pantalla: en el móvil, si cambia de app o bloquea la pantalla, sale de la sala.';
 }
 function mpLobby(m){
   S.view='mlobby';clearInterval(mpTick);
